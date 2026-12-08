@@ -6,8 +6,8 @@
 `zz-systemd-boot` hook does the same on a kernel install. Where `/boot` is an unencrypted
 partition (Ubuntu's installer makes one beside a LUKS root), an attacker with brief access can
 swap that image, and the next rebuild signs it into a UKI with the MOK: the installed chain
-*altered*, breaking the promise `D_evil_maid_scope` keeps. The Fedora port closed this with
-`D_kernels_from_modules` (its kernel RPM also ships `/usr/lib/modules/<ver>/vmlinuz`).
+*altered*, breaking the promise `D_evil_maid_scope` keeps. The Fedora port closed this with its
+`kernels_from_modules` decision (its kernel RPM also ships `/usr/lib/modules/<ver>/vmlinuz`).
 
 **Found 2026-12-08** (`linux-image-7.0.0-48-generic` 7.0.0-48.48, `dpkg -c` / `dpkg-deb -e`):
 the package ships the image **only** at `/boot/vmlinuz-<ver>`, mode 0600. No copy under
