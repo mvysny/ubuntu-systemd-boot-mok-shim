@@ -247,9 +247,10 @@ else
   "$unanswered" "ESP free space: cannot check (ESP not detected or not mounted)"
 fi
 
-# --- UKI discovery (used by checks 7, 9, 11) ---
+# --- Boot entry discovery (used by checks 7, 9, 11, 12, 15, 17) ---
 
 uki_paths=()
+type1_ids=()
 bootctl_failed=false
 if bootctl_json=$(bootctl list --json=short 2>/dev/null); then
   mapfile -t uki_paths < <(
@@ -259,6 +260,15 @@ entries = json.load(sys.stdin)
 for e in entries:
     if e.get('type') == 'type2' and 'path' in e:
         print(e['path'])
+" <<<"$bootctl_json" 2>/dev/null
+  )
+  mapfile -t type1_ids < <(
+    python3 -c "
+import json, sys
+entries = json.load(sys.stdin)
+for e in entries:
+    if e.get('type') == 'type1':
+        print(e.get('id') or e.get('path', '?'))
 " <<<"$bootctl_json" 2>/dev/null
   )
 else
@@ -554,6 +564,23 @@ elif echo "$sb_state" | grep -qi 'disabled'; then
   todo "Secure Boot is OFF — enable in UEFI firmware settings"
 else
   todo "Secure Boot state unknown: $sb_state"
+fi
+
+# --- 17. No Type 1 boot entries ---
+
+# A Type 1 entry boots a kernel beside a loose initrd, or any EFI binary: shim accepts a
+# Canonical-signed kernel by its vendor certificate and a Microsoft-signed loader by db, and
+# nothing verifies the initrd (D_evil_maid_scope). Nothing in this setup writes one, so one here
+# is a leftover — systemd-boot installed before install ran — or a plant: the user's to look at
+# before removing it.
+if [[ "$bootctl_failed" == true ]]; then
+  : # Already reported by checks 7 and 11.
+elif [[ ${#type1_ids[@]} -gt 0 ]]; then
+  for id in "${type1_ids[@]}"; do
+    blocker "Boot entries: Type 1 entry $id boots outside the MOK-signed chain — find out where it came from, then 'sudo bootctl unlink $id'"
+  done
+else
+  ok "No Type 1 boot entries (every Linux entry is a signed UKI)"
 fi
 
 # --- Footer ---

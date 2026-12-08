@@ -29,6 +29,22 @@ ships nor tests. The cost we carry: the chain still rests on Microsoft and Canon
 signing a malicious shim, as the README's Known Limitations state; and a LUKS root is a
 precondition, since it is what protects the MOK private key (`D_mok_key_params`).
 
+## D_evil_maid_scope — Why promise only that the installed chain cannot be altered rather than shut out a replacement chain with `MokListX`?
+
+With `db` untouched (`D_shim_mok`), whoever can write the ESP can swap in a different, fully
+signed chain: stock Ubuntu GRUB at `grubx64.efi`, booting a Canonical-signed kernel with the
+initrd on `/boot` or one of their own; a Type 1 entry with a Canonical-signed kernel and their
+own initrd; or another distribution's Microsoft-signed shim at `shimx64.efi`
+(`R_shim_trust_sources`). Any of them can show a fake passphrase prompt. So the promise covers
+what `install` builds — no altering its shim → systemd-boot → UKI chain unnoticed — the firmware
+to-do list makes writing the ESP take the disk out of the machine, and `verify` flags GRUB at
+`grubx64.efi` and any Type 1 entry afterwards. Why not `MokListX` with Canonical's CA plus
+`MokIgnoreDB`: it closes the first two paths only, the third stays, and it costs MokManager and
+the fallback (Canonical signs both), likely fwupd, and Windows from the systemd-boot menu. The
+cost we carry: an attacker who can remove the disk can still capture the passphrase;
+firmware-owned keys or TPM attestation would close that, and both break a promise
+(`design/ideas/replacement-chain.md`).
+
 ## D_systemd_boot — Why systemd-boot at `grubx64.efi` rather than the UKI itself?
 
 The project first put the UKI directly at `grubx64.efi`, so `install` owned the whole UKI
@@ -97,7 +113,8 @@ warning. Why not a passphrase on the key: it guards against the threat the LUKS 
 covers, and it breaks unattended kernel updates — ukify reads the key inside every `apt upgrade`
 that brings a kernel, so apt would stop and prompt. The cost we carry: without an encrypted root
 the private key is readable by anyone with physical access. That configuration is out of scope,
-which makes the encrypted root a precondition of **Evil Maid closed**, not a recommendation.
+which makes the encrypted root a precondition of **The installed chain cannot be altered**, not a
+recommendation.
 
 ## D_mok_lifecycle — Why does `install` block on MOK enrollment before doing any pipeline work?
 
@@ -254,8 +271,9 @@ is a correct answer to a `verify` failure.
 
 ## D_further_steps_manual — Why are Secure Boot and firmware hardening documented rather than enforced by `install`?
 
-Full Evil Maid protection needs the signed chain, Secure Boot on, a firmware password and
-removable-device boot disabled, and only the first is something a script can do. The README
+The promise needs the signed chain, Secure Boot on, a firmware password and removable-device
+boot disabled — the last two make writing the ESP take the disk out (`D_evil_maid_scope`) — and
+only the first is something a script can do. The README
 carries the other three as "Further Steps", and `install` prints them at the end of every run.
 Why not make Secure Boot a precondition: the README has the user leave it off for the whole
 install and switch it on afterwards, deliberately, so "the UKI doesn't boot" and "shim rejected

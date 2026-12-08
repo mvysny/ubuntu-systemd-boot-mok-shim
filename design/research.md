@@ -412,6 +412,40 @@ No additional configuration is needed.
 
 ---
 
+## R_shim_trust_sources — shim and systemd-boot: what boots besides the MOK-signed chain
+
+**Provenance: [src]** Ubuntu 26.04's own sources, `apt-get source` 2026-12-08: shim 15.8
+(`shim-signed 1.59+15.8-0ubuntu2`; `shim.c`, `pe.c`, `debian/rules`), GRUB 2.14-2ubuntu2.1
+(`grub-core/kern/efi/sb.c`), systemd 259.9 (`src/boot/boot.c`, `shim.c`). The Fedora port read
+shim 16.1 and systemd v262 and found the same (fedora-systemd-boot-mok-shim, same slug).
+
+- shim checks a second stage, and anything systemd-boot loads through it, against denylists
+  first — firmware `dbx`, its built-in Canonical dbx, `MokListX`, each by image hash and by
+  signing certificate — then accepts it if any of these signed it: firmware `db` (skipped once
+  `MokIgnoreDB` is set), `MokListRT`, its built-in vendor certificate. **[src]**
+- Ubuntu's vendor certificate is `debian/canonical-uefi-ca.der`, the Canonical Master CA that
+  `mokutil --list-enrolled` lists beside the MOK (`R_dkms_mok`); it signs Ubuntu's GRUB and
+  kernels. **[src]**
+- GRUB's Secure Boot verifier sends the kernel to shim and skips `LINUX_INITRD` and `CONFIG`.
+  So shim starts stock GRUB as `grubx64.efi`, and it boots a Canonical-signed kernel with any
+  initrd its `grub.cfg` names — the `/boot/initrd.img-*` dracut's own hook still writes
+  (`R_zz_systemd_boot_gate`) or the attacker's own on the ESP. **[src]**
+- systemd-boot loads a Type 1 `linux` entry's kernel through `shim_load_image()` — under shim
+  15 a security override calling shim's verify — so the vendor certificate accepts a
+  Canonical-signed kernel, and it reads the entry's `initrd` files with a plain `Open()`,
+  unverified. The entry's command line stays editable under Secure Boot; only UKIs refuse edits
+  (`LOADER_TYPE_ALLOW_EDITOR_IN_SB`). **[src]**
+- The firmware verifies `shimx64.efi` itself against `db`: another distribution's
+  Microsoft-signed shim at that path boots under the existing "Ubuntu" entry and trusts its own
+  vendor's GRUB and kernels. No MOK variable reaches the firmware's own check. **[docs]** UEFI
+  spec, `db`/`dbx` image verification.
+- `MokListX` holding Canonical's CA refuses all of the first two, and also MokManager and the
+  fallback: Ubuntu sends `mmx64.efi` and `fbx64.efi` to Canonical's signing service with shim,
+  and `start_image()` verifies them like a second stage. MOK changes would then need Secure
+  Boot off. **[src]**; unverified on hardware.
+
+---
+
 ## R_no_signed_systemd_boot — systemd-boot-efi-signed: not available on Ubuntu
 
 **Provenance: [verified 2026-03-31]** — searched the Ubuntu archive; **[docs]** for the

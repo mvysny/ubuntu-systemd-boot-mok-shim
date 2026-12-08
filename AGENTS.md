@@ -3,14 +3,14 @@
 ## What this is
 
 A bash script that secures the Ubuntu boot chain by replacing GRUB with signed
-Unified Kernel Images (UKI), eliminating the Evil Maid attack vulnerability.
+Unified Kernel Images (UKI), closing the unsigned-initrd hole GRUB leaves open.
 Ubuntu owns the pipeline it drives — shim, `kernel-install`, ukify, dracut, systemd-boot's hooks;
 this project owns only what Ubuntu does not ship: MOK creation and enrollment, a signed
 systemd-boot at `grubx64.efi` kept there across package updates, and the firmware to-do list.
 
 ## Promises
 
-- **Evil Maid closed.** Brief physical access to the powered-off machine cannot leave code that runs on the next boot: every link from firmware to userspace is signed, and everything they protect sits on an encrypted root.
+- **The installed chain cannot be altered.** Brief physical access to the powered-off machine cannot change what shim → systemd-boot → UKI boots: every link is signed, and the key that signs them sits on an encrypted root. Not promised: a whole replacement chain written to the ESP — stock Ubuntu GRUB, a Type 1 entry, another distribution's shim — still boots, since `db` is never touched; the firmware to-do list makes writing the ESP take the disk out. See `D_evil_maid_scope`.
 - **The initrd is signed too.** Kernel, initrd and command line ship as one signed image, so altering any of them invalidates the signature.
 - **Never brick.** The firmware's own key database (PK/KEK/db) is never touched, and every failure is recoverable by re-enrolling a MOK or turning Secure Boot off.
 - **No TPM required.** The chain is verified by signature, never by measurement: it works unchanged with no TPM, a cleared one, or a replaced one.
@@ -43,7 +43,7 @@ Every fact lives in exactly one of these; the others link to it.
 ## Module map
 
 - `install` — the whole procedure; two runs with a MOK-enrollment reboot between.
-- `verify` — read-only health check of a live setup, sixteen numbered checks.
+- `verify` — read-only health check of a live setup, seventeen numbered checks.
 - `rebuild-ukis` — `kernel-install add` for every `/boot/vmlinuz-*`; the repair path, and `install` step 11.
 - `converge` — `verify`'s exit status as a next step: `install` and a reboot on Enter, a stop, or nothing; for a machine-setup tool.
 - `run_tests` — the doc tripwire, then `test/in_container` inside `docker run ubuntu:26.04`.

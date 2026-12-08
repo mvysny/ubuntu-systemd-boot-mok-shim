@@ -96,8 +96,8 @@ three copies (`D_apt_hook`).
 - One line per check group: `✅` pass, `⚠️` works but suboptimal, `❌` breaks boot. A group with problems prints one line per problem plus one collapsed line for what passed.
 - Header `Verify: Ubuntu Secure Boot with systemd-boot + MOK-signed UKIs` between `═` rules; footer `N passed[, N warnings][, N failures][ — <the remedy>]`.
 - Every problem has a remedy, the table's last column; the exit status is the most urgent one present, never the worst severity (`D_verify_exit_status`): `1` **hand** — the user first, `install` cannot get past it, and when not run as root; `2` **install** — re-run it, reboot, verify again; `3` **user** — the system works, the rest only the user can fix; `0` all passed.
-- No fix commands where re-running `install` is the fix; every other line names its fix: `rebuild-ukis` (11, 15), a reboot (12), `bootctl unlink` (11), firmware settings (16), and each **hand** fix.
-- UKIs come from `bootctl list --json=short`, `type2` entries, in systemd-boot's ranking; a UKI's kernel version is its filename after the entry token.
+- No fix commands where re-running `install` is the fix; every other line names its fix: `rebuild-ukis` (11, 15), a reboot (12), `bootctl unlink` (11, 17), firmware settings (16), and each **hand** fix.
+- Entries come from `bootctl list --json=short`: UKIs are its `type2` entries, in systemd-boot's ranking; a UKI's kernel version is its filename after the entry token.
 
 ## `verify`: the checks, in order
 
@@ -119,6 +119,7 @@ three copies (`D_apt_hook`).
 | 14 | the APT hook exists and names the detected ESP (`D_esp_path_detection`) | FAIL | install |
 | 15 | the default UKI is the newest *UKI* — ranking among UKIs, never against installed kernels (`R_uki_sort_order`) | WARN | install |
 | 16 | Secure Boot on | WARN | user |
+| 17 | no Type 1 entry: shim accepts a Canonical-signed kernel in one and nothing verifies its initrd (`D_evil_maid_scope`); nothing here writes one | FAIL | hand |
 
 Checks 11, 12 and 15 cover each other's blind spots. Only 11 sees a kernel apt installed with no
 UKI: the running-kernel test is self-fulfilling, and 15 is vacuous with one UKI. 12 is what stays

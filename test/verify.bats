@@ -239,13 +239,13 @@ EOF
 
 FAKE_RUNNING=1.2.3-4-generic
 
-# _fake_uki_env "INSTALLED_KVERS" "UKI_KVERS" — space-separated version lists.
+# _fake_uki_env "INSTALLED_KVERS" "UKI_KVERS" ["TYPE1_IDS"] — space-separated lists.
 # Builds a fake ESP, plants /boot/vmlinuz-<v> for each installed kernel, and puts
 # bootctl (esp path + is-installed + list --json=short), sbverify and uname on PATH.
 # UKI order in the JSON is the order given, which is what checks 12 and 15 read
-# the default UKI from.
+# the default UKI from; Type 1 entries follow the UKIs.
 _fake_uki_env() {
-  local installed=$1 ukis=$2 v
+  local installed=$1 ukis=$2 type1=${3:-} v
   local esp="$BATS_TEST_TMPDIR/esp"
   mkdir -p "$esp/EFI/ubuntu" "$esp/EFI/systemd" "$esp/EFI/BOOT" "$esp/EFI/Linux"
   touch "$esp/EFI/ubuntu/shimx64.efi"
@@ -258,6 +258,10 @@ _fake_uki_env() {
   for v in $ukis; do
     touch "$esp/EFI/Linux/deadbeef-$v.efi"
     json+="${sep}{\"type\":\"type2\",\"path\":\"$esp/EFI/Linux/deadbeef-$v.efi\"}"
+    sep=","
+  done
+  for v in $type1; do
+    json+="${sep}{\"type\":\"type1\",\"id\":\"$v\",\"path\":\"$esp/loader/entries/$v\"}"
     sep=","
   done
   json+="]"
@@ -383,7 +387,7 @@ EOF
 # ---------------------------------------------------------------------------
 # Exit status: the most urgent remedy, not the worst severity — 1 fix by hand,
 # 2 re-run install, 3 left to the user, 0 all green. These start from a system
-# where all sixteen checks pass and break one thing at a time. The fakes read
+# where all seventeen checks pass and break one thing at a time. The fakes read
 # FAKE_SB_STATE and FAKE_ESP_AVAIL_KB at run time, so a test exports what it
 # wants different.
 # ---------------------------------------------------------------------------
@@ -397,8 +401,9 @@ _plant() {
   echo "$1" >>"$BATS_TEST_TMPDIR/planted"
 }
 
+# _fake_healthy_env ["TYPE1_IDS"] — Type 1 entries to list beside the one UKI.
 _fake_healthy_env() {
-  _fake_uki_env "$FAKE_RUNNING" "$FAKE_RUNNING"
+  _fake_uki_env "$FAKE_RUNNING" "$FAKE_RUNNING" "${1:-}"
   local esp="$BATS_TEST_TMPDIR/esp" fakebin="$BATS_TEST_TMPDIR/bin"
   local signed=/usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed
 
@@ -462,7 +467,8 @@ FAKE
   assert_success
   refute_output --partial "⚠️"
   refute_output --partial "❌"
-  assert_equal "${lines[-1]}" "16 passed"
+  assert_output --partial "✅ No Type 1 boot entries"
+  assert_equal "${lines[-1]}" "17 passed"
 }
 
 @test "exit status: Secure Boot off alone exits 3" {
@@ -471,7 +477,7 @@ FAKE
   run bash /project/verify
   assert_failure 3
   assert_output --partial "⚠️  Secure Boot is OFF"
-  assert_equal "${lines[-1]}" "15 passed, 1 warning — nothing for install to fix; the rest is up to you"
+  assert_equal "${lines[-1]}" "16 passed, 1 warning — nothing for install to fix; the rest is up to you"
 }
 
 @test "exit status: a warning install fixes exits 2, not 3" {
@@ -480,7 +486,7 @@ FAKE
   run bash /project/verify
   assert_failure 2
   assert_output --partial "⚠️  Consistency: systemd-bootx64.efi differs"
-  assert_equal "${lines[-1]}" "15 passed, 1 warning — re-run the install script to fix"
+  assert_equal "${lines[-1]}" "16 passed, 1 warning — re-run the install script to fix"
 }
 
 @test "exit status: a failure install fixes outranks Secure Boot off" {
@@ -499,7 +505,20 @@ FAKE
   run bash /project/verify
   assert_failure 1
   assert_output --partial "❌ ESP has only 100 MB free"
-  assert_equal "${lines[-1]}" "14 passed, 2 failures — install cannot get past this; fix it by hand first"
+  assert_equal "${lines[-1]}" "15 passed, 2 failures — install cannot get past this; fix it by hand first"
+}
+
+@test "exit status: a Type 1 entry is a fix by hand, named for bootctl unlink" {
+  # A leftover from systemd-boot installed before install ran, or a planted entry booting a
+  # Canonical-signed kernel with the attacker's initrd (D_evil_maid_scope).
+  _fake_healthy_env "0123abcd-6.0.0-1-generic.conf"
+  run bash /project/verify
+  assert_failure 1
+  assert_output --partial "❌ Boot entries: Type 1 entry 0123abcd-6.0.0-1-generic.conf boots outside the MOK-signed chain"
+  assert_output --partial "'sudo bootctl unlink 0123abcd-6.0.0-1-generic.conf'"
+  # Not a UKI: coverage and signatures count only the one UKI.
+  assert_output --partial "✅ All signatures valid (grubx64.efi, systemd-boot, 1 UKIs)"
+  assert_equal "${lines[-1]}" "16 passed, 1 failure — install cannot get past this; fix it by hand first"
 }
 
 @test "exit status: a lost certificate beside an existing key exits 1" {
