@@ -28,6 +28,8 @@ systemd-boot at `grubx64.efi` kept there across package updates, and the firmwar
   booting an older kernel
 - [Disk unlock passphrase prompts](#disk-unlock-passphrase-prompts) — `tries=`, why raising it
   is safe, and a 26.04 bug that costs you one attempt
+- [Wiping the machine](#wiping-the-machine) — before a reinstall: delete your MOKs, back up
+  `~/.ssh`
 
 **When something goes wrong**
 
@@ -462,6 +464,44 @@ and quietly widening an authentication bound that nobody asked to widen is not t
 project's call to make. The mechanics, with source references, are in [design/research.md](design/research.md)
 under "LUKS passphrase retries"; the reasoning behind `tries=0` being safe is in
 [design/decisions.md](design/decisions.md), `D_luks_tries`.
+
+## Wiping the machine
+
+Before you wipe the disk, to reinstall, switch distributions or give the machine away, delete
+your MOK from the firmware, and the DKMS MOK if you have one. Their enrollment is stored in
+NVRAM, which wiping the disk does not touch. Shim would keep booting anything signed with your
+MOK, and the next system's kernel would keep loading modules signed with the DKMS MOK, by anyone
+who still has a copy of either key.
+
+1. **Back up what you want to keep** to an encrypted medium, above all `~/.ssh`. Leave
+   `/etc/mok` out: the next install generates a new key, and after step 3 the old one signs
+   nothing this machine boots. If you added kernel parameters to `/etc/kernel/cmdline`, write
+   them down; copy the parameters, not the file, because the new disk's UUIDs differ.
+2. **Queue the deletion.** mokutil asks for a one-time password, as at enrollment:
+
+   ```bash
+   sudo mokutil --list-enrolled --short   # what is enrolled
+   sudo mokutil --delete /etc/mok/MOK.der # add /var/lib/shim-signed/mok/MOK.der if listed
+   ```
+
+   The list also shows "Canonical Ltd. Master Certificate Authority". That is shim's own
+   certificate, built into the shim binary, so there is nothing to delete.
+3. **Reboot and confirm in MokManager:** Delete MOK → Continue → Yes → the password. From
+   then on, the installed system no longer boots: shim refuses systemd-boot with "Security
+   Violation". So do this last, right before booting the installer. To boot from its USB,
+   re-enable [booting from removable devices](#3-disable-booting-from-removable-devices) in
+   the firmware for the install, then disable it again.
+
+Forgot something? Until you wipe the disk, your data is still on it. Boot a trusted Ubuntu live
+USB and unlock the disk as in [the safe recovery path](#the-safe-recovery-path-secure-boot-stays-on),
+then copy the files off; no chroot is needed. Do not turn Secure Boot off to boot the old
+system instead. Giving the machine away? Also remove the
+[firmware password](#2-password-protect-the-uefi-firmware).
+
+After reinstalling, `sudo mokutil --list-enrolled --short` should show only the new
+distribution's own certificate and any key you enrolled since. On a distribution with SELinux,
+such as Fedora, run `restorecon -Rv ~/.ssh` once `~/.ssh` is back: files moved or extracted
+into place can carry the wrong SELinux label, and sshd then ignores `authorized_keys`.
 
 ## Recovery
 
